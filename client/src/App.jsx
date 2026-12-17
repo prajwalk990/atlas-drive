@@ -198,7 +198,7 @@ function App() {
                 {filteredFiles.map(file => { const Icon = fileIcon(file.type); return <div className={`item-card ${view}`} key={file.id}>
                   <div className={`item-visual file-visual ${file.type.startsWith("image/") ? "image-visual" : ""}`}>{file.type.startsWith("image/") ? <AuthImage fileId={file.id} apiKey={apiKey} alt={file.name}/> : <Icon size={27}/>}</div>
                   <div className="item-info"><b title={file.name}>{file.name}</b><small>{formatBytes(file.size)} · {dateLabel(file.createdAt)}</small></div>
-                  <div className="item-actions"><button className="icon-btn" title="Share" onClick={() => makeShare("file", file.id)}><Share2 size={16}/></button><a className="icon-btn" title="Download" href={`${API}/api/files/${file.id}/download?key=${encodeURIComponent(apiKey)}`} onClick={e => { e.preventDefault(); api(`/api/files/${file.id}`).catch(()=>{}); downloadFile(file); }}><Download size={16}/></a><button className="icon-btn danger-hover" title="Delete" onClick={() => deleteFile(file)}><Trash2 size={16}/></button></div>
+                  <div className="item-actions"><button className="icon-btn" title="Share" onClick={() => makeShare("file", file.id)}><Share2 size={16}/></button><button className="icon-btn" title="Download" onClick={() => downloadFile(file)}><Download size={16}/></button><button className="icon-btn danger-hover" title="Delete" onClick={() => deleteFile(file)}><Trash2 size={16}/></button></div>
                 </div>; })}
               </div>}
           </div>
@@ -216,12 +216,27 @@ function App() {
     </div>
   );
 
-  function downloadFile(file) {
-    fetch(`${API}/api/files/${file.id}/download`, { headers }).then(async r => {
-      if (!r.ok) throw new Error("Download failed");
-      const blob = await r.blob(), url = URL.createObjectURL(blob), a = document.createElement("a");
-      a.href = url; a.download = file.name; a.click(); URL.revokeObjectURL(url);
-    }).catch(e => toast(e.message, "error"));
+  async function downloadFile(file) {
+    let objectUrl;
+    try {
+      const response = await fetch(`${API}/api/files/${file.id}/download`, { headers });
+      if (!response.ok) {
+        const payload = await response.json().catch(() => ({}));
+        throw new Error(payload.error || `Download failed (${response.status})`);
+      }
+      const blob = await response.blob();
+      objectUrl = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = file.name;
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } catch (error) {
+      toast(error.message || "Download failed", "error");
+    } finally {
+      if (objectUrl) window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    }
   }
 
   if (window.location.pathname.startsWith("/share/")) return <SharePage token={window.location.pathname.split("/")[2]}/>;
