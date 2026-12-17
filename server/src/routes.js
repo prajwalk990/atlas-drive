@@ -112,6 +112,42 @@ router.post("/files/upload", upload.single("file"), async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
+// Stream a private file download (the /api middleware enforces the owner API key).
+router.get("/files/:id/download", async (req, res, next) => {
+  try {
+    const id = oid(req.params.id);
+    if (!id) return res.status(400).json({ error: "Invalid file ID." });
+    const file = await getDB().collection("drive.files").findOne({ _id: id });
+    if (!file) return res.status(404).json({ error: "File not found." });
+    streamGridFsFile(id, file, res, "attachment");
+  } catch (e) { next(e); }
+});
+
+// Inline endpoint used by authenticated image previews.
+router.get("/files/:id/view", async (req, res, next) => {
+  try {
+    const id = oid(req.params.id);
+    if (!id) return res.status(400).json({ error: "Invalid file ID." });
+    const file = await getDB().collection("drive.files").findOne({ _id: id });
+    if (!file) return res.status(404).json({ error: "File not found." });
+    streamGridFsFile(id, file, res, "inline");
+  } catch (e) { next(e); }
+});
+
+function streamGridFsFile(id, file, res, disposition) {
+  const type = file.metadata?.contentType || "application/octet-stream";
+  res.setHeader("Content-Type", type);
+  res.setHeader("Content-Length", file.length);
+  res.setHeader("Content-Disposition", `${disposition}; filename*=UTF-8''${encodeURIComponent(file.filename)}`);
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  const stream = getBucket().openDownloadStream(id);
+  stream.on("error", error => {
+    if (!res.headersSent) res.status(404).json({ error: "File data not found." });
+    else res.destroy(error);
+  });
+  stream.pipe(res);
+}
+
 router.patch("/files/:id", async (req, res, next) => {
   try {
     const id = oid(req.params.id);
